@@ -10,17 +10,24 @@ export const StreamErrors: Map<StreamErrorCode, string> = new Map([
   [9030005, 'Stream decode failed'],
   [9030006, 'Stream parse failed'],
   [9030007, 'Platform not supported'],
+  [9030008, 'Stream buffer limit exceeded'],
 ])
 
 export class StreamFailImpl extends UniError implements StreamFail {
-  override errCode: StreamErrorCode
+  override errCode: StreamErrorCode = 9030001
 
   constructor(errCode: StreamErrorCode, message?: string, data?: UTSJSONObject | null) {
     super()
     this.errSubject = UniErrorSubject
     this.errCode = errCode
     const mapped = StreamErrors.get(errCode)
-    this.errMsg = message != null ? message : (mapped != null ? (mapped as string) : '')
+    if (message != null) {
+      this.errMsg = message!
+    } else if (mapped != null) {
+      this.errMsg = mapped as string
+    } else {
+      this.errMsg = ''
+    }
     this.data = data ?? null
   }
 }

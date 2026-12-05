@@ -4,7 +4,7 @@
 
 export type StreamProtocol = 'sse' | 'line' | 'jsonl' | 'raw'
 
-export type StreamErrorCode = 9030001 | 9030002 | 9030003 | 9030004 | 9030005 | 9030006 | 9030007
+export type StreamErrorCode = 9030001 | 9030002 | 9030003 | 9030004 | 9030005 | 9030006 | 9030007 | 9030008
 
 export interface StreamFail extends IUniError {
   errCode: StreamErrorCode
@@ -16,6 +16,7 @@ export type StreamConnectOptions = {
   headers?: UTSJSONObject | null
   body?: UTSJSONObject | string | null
   timeout?: number | null
+  maxBufferSize?: number | null
   protocol?: StreamProtocol | null
   autoParseJson?: boolean | null
   debug?: boolean | null
@@ -49,6 +50,7 @@ export type StreamMessageEvent = {
 
 export interface StreamConnection {
   abort(): void
+  close(): void
   onOpen(callback: ((evt: StreamOpenEvent) => void) | null): void
   offOpen(): void
   onChunk(callback: ((evt: StreamChunkEvent) => void) | null): void

@@ -1,22 +1,24 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-The repo now centers on two demo apps plus the local SSE server. `uniappx-sse-playground/` hosts the uni-app X example and embeds the plugin at `uni_modules/sse-plugin/`. `sse-uniapp-v3-demo/` hosts the Vue3 uni-app example and embeds the plugin at `uni_modules/hens-sse/`. Native Android and iOS implementations live inside those plugin directories under `utssdk/app-android/` and `utssdk/app-ios/`, not as standalone top-level projects. `sse-server/` provides the Express-based SSE endpoint, `scripts/` contains helper scripts, `docs/` stores deeper notes, and `screenshots/` is reserved for demo assets.
+The repo centers on the `hens-sse` UTS plugin, three demo apps, and the local SSE server. `uniapp-sse-playground/uni_modules/hens-sse/` is the only hand-edited plugin source and the marketplace documentation source. `uniappx-sse-playground/` is the uni-app X example; `sse-uniapp-v3-demo/` is the legacy Vue3 example. Their embedded `uni_modules/hens-sse/` directories are generated copies and must not be edited directly. Native implementations live under the plugin's `utssdk/app-android/`, `utssdk/app-ios/`, and `utssdk/app-harmony/`; Web lives under `utssdk/web/`. `sse-server/` provides local streaming endpoints, `tests/` contains local and native regression entry points, `scripts/` contains maintenance scripts, and `docs/` stores platform build notes and verification records.
 
 ## Build, Test & Development Commands
-- `cd sse-server && pnpm install && pnpm dev` — boots the local SSE endpoint at `http://localhost:3000/sse`.
-- Use HBuilderX to run `uniappx-sse-playground` against Web, Android, or iOS for uni-app X integration checks.
-- Use HBuilderX to run `sse-uniapp-v3-demo` against Web, Android, or iOS for Vue3 uni-app integration checks.
-- `bash scripts/rename-template.sh` — applies the template rename flow when cloning this repo into a new plugin/demo variant.
+- `cd sse-server && pnpm install && pnpm dev` — boots local streaming endpoints at `http://localhost:3000`.
+- `node --test tests/*.test.mjs` — runs parser, Web, iOS UTF-8, and Harmony UTF-8 regression tests.
+- `node scripts/check-uts-compile.mjs` — verifies Android/iOS UTS compilation for classic uni-app and uni-app x using the local HBuilderX compiler.
+- `node scripts/sync-plugin.mjs` — copies the canonical plugin into the two other demo apps.
+- `node scripts/sync-plugin.mjs --check` — verifies all embedded plugin copies are identical.
+- Use HBuilderX to run `uniapp-sse-playground` for classic uni-app checks and `uniappx-sse-playground` for uni-app X checks.
 
 ## Coding Style & Naming Conventions
-UTS, TS, and JS files use 2-space indentation, semicolons omitted, camelCase for functions, and PascalCase for exported types. Keep request identifiers in the `sse_<timestamp>` format used by `sseConnectApi`. Kotlin under `utssdk/app-android/` follows standard Android formatting with 4-space indentation and `SSEManager`-style class names. Swift under `utssdk/app-ios/` follows Apple naming conventions. If you add formatting tooling, align it with the existing files rather than reformatting the repo opportunistically.
+UTS, TS, and JS files use 2-space indentation, omit semicolons in UTS/TS style files where already done, use camelCase for functions, and PascalCase for exported types. Kotlin uses 4-space indentation; Swift follows Apple naming conventions. Match the existing platform file style rather than reformatting whole files.
 
 ## Testing Guidelines
-There is no automated unit suite yet, so treat the demos as acceptance tests. Start `sse-server/` before manual verification, and use `http://10.0.2.2:3000/sse` when testing Android emulators. Android cleartext access depends on the demo `network_security_config.xml`, currently present under `sse-uniapp-v3-demo/nativeResources/android/res/xml/`. For iOS HTTP testing, verify the app ATS settings before pushing. Name manual test notes `TEST-<module>-<date>.md` under `docs/` when capturing reproducible steps.
+Treat parser tests as the minimum regression gate, but they do not replace native bridge verification. For Android emulator testing use `http://10.0.2.2:3000`; for iOS simulator use `localhost`. Native acceptance instructions are in `tests/README.md`; capture reproducible manual notes as `TEST-<module>-<date>.md` under `docs/`.
 
 ## Commit & Pull Request Guidelines
-Follow conventional commits such as `chore: readme` or `fix: ios reconnect`, matching the existing history. Keep commits scoped to one concern or one platform area when possible, and reference issues in the body with `Refs #123`. PRs should summarize impact by target platform, list what was tested, and include screenshots or logs for behavior changes. Rebase before requesting review.
+Use conventional commits such as `fix: ios stream status` or `docs: plugin usage`. Keep commits scoped by concern where practical. PRs should summarize impact by platform, list tests run, and note any platform still requiring device validation.
 
 ## Security & Configuration Tips
-Avoid checking real API keys or secrets into either plugin directory, especially under `uniappx-sse-playground/uni_modules/sse-plugin/utssdk/` and `sse-uniapp-v3-demo/uni_modules/hens-sse/utssdk/`. When testing Android against local HTTP endpoints, confirm the demo network security configuration still whitelists the required host. For iOS, keep ATS exceptions limited to development scenarios and review them before release.
+Do not commit real API keys, tokens, or user data. The plugin must not enable global iOS arbitrary HTTP loads; ATS exceptions belong in host/demo projects and should be narrowly scoped. Android cleartext testing likewise belongs in demo network security configuration. Debug stream logs can contain sensitive response content and should not be enabled in production.

@@ -15,6 +15,7 @@ import {
 import { createStreamError } from '../unierror.uts'
 import { StreamConnectionImpl } from '../internal/runtime.uts'
 import { parseBuffer } from '../internal/parser.uts'
+import { normalizeMaxBufferSize, normalizeMethod, normalizeProtocol, normalizeTimeout, validateStreamOptions } from '../internal/options.uts'
 import { Utf8StreamDecoder } from '../internal/utf8.uts'
 import { logDebug } from '../logger.uts'
 
@@ -25,6 +26,7 @@ type StreamHarmonyBridgeContext = {
   decoder: Utf8StreamDecoder
   buffer: string
   autoParseJson: boolean | null
+  maxBufferSize: number
   debug: boolean
   latestHeaders: HarmonyHeaderEnvelope | null
   latestStatusCode: number | null
@@ -46,16 +48,6 @@ function nextRequestId(): string {
   return `sse_${Date.now()}_${bridgeIndex}`
 }
 
-function normalizeProtocol(inputProtocol?: StreamProtocol | null): StreamProtocol {
-  if (inputProtocol == null) return 'sse'
-  return inputProtocol
-}
-
-function normalizeMethod(method?: string | null): string {
-  const value = `${method ?? 'GET'}`.trim().toUpperCase()
-  return value.length > 0 ? value : 'GET'
-}
-
 function normalizeDebug(debug?: boolean | null): boolean {
   return debug == true
 }
@@ -63,11 +55,6 @@ function normalizeDebug(debug?: boolean | null): boolean {
 function normalizeAutoParseJson(autoParseJson?: boolean | null): boolean | null {
   if (autoParseJson == null) return null
   return autoParseJson == true
-}
-
-function normalizeTimeout(timeout?: number | null): number {
-  if (timeout == null) return 60000
-  return timeout
 }
 
 function shouldIncludeBody(method: string): boolean {
@@ -96,6 +83,8 @@ function resolveRequestMethod(method: string): http.RequestMethod {
       return http.RequestMethod.TRACE
     case 'CONNECT':
       return http.RequestMethod.CONNECT
+    case 'PATCH':
+      return 'PATCH' as http.RequestMethod
     case 'GET':
     default:
       return http.RequestMethod.GET
@@ -139,6 +128,10 @@ function buildRequestHeaders(
   const normalizedHeaders = {} as HarmonyHeaderEnvelope
   headers['Accept'] = streamProtocol == 'sse' ? 'text/event-stream' : 'text/plain'
   normalizedHeaders['Accept'] = headers['Accept'] as string
+  if (streamProtocol == 'sse') {
+    headers['Cache-Control'] = 'no-cache'
+    normalizedHeaders['Cache-Control'] = 'no-cache'
+  }
 
   if (normalizedInputHeaders != null) {
     const keys = Object.keys(normalizedInputHeaders)
@@ -293,7 +286,7 @@ function emitOpenIfNeeded(requestId: string, fallbackStatusCode?: number | null)
 }
 
 function failHttpStatus(requestId: string, statusCode: number): boolean {
-  if (isNaN(statusCode) || statusCode <= 0 || statusCode < 400) return false
+  if (isNaN(statusCode) || statusCode <= 0 || (statusCode >= 200 && statusCode < 300)) return false
 
   const data = new UTSJSONObject()
   data.set('statusCode', statusCode)
@@ -323,11 +316,21 @@ function emitChunkAndMessages(requestId: string, text: string): void {
     logDebug(ctx.debug, requestId, 'message', message)
     ctx.connection.emitMessage(message)
   }
+  if (ctx.buffer.length > ctx.maxBufferSize) {
+    const data = new UTSJSONObject()
+    data.set('maxBufferSize', ctx.maxBufferSize)
+    failContext(requestId, createStreamError(9030008, 'Stream buffer limit exceeded', data))
+    return
+  }
 }
 
 function flushRemainingMessages(requestId: string): void {
   const ctx = bridgeContexts.get(requestId)
   if (ctx == null || ctx.finished) return
+  const tail = ctx.decoder.flush()
+  if (tail.length > 0) {
+    emitChunkAndMessages(requestId, tail)
+  }
   if (ctx.streamProtocol == 'raw') {
     ctx.buffer = ''
     return
@@ -378,8 +381,20 @@ export function connectStream(options: StreamConnectOptions): StreamConnection {
     return connection
   }
 
+  const validationError = validateStreamOptions(options)
+  if (validationError != null) {
+    setTimeout(() => {
+      const err = createStreamError(9030001, validationError, null)
+      logDebug(debugEnabled, 'pending', 'error', err)
+      connection.emitError(err)
+      connection.finishOnce()
+    }, 0)
+    return connection
+  }
+
   const streamProtocol = normalizeProtocol(options.protocol)
   const autoParseJson = normalizeAutoParseJson(options.autoParseJson)
+  const maxBufferSize = normalizeMaxBufferSize(options.maxBufferSize)
   const method = normalizeMethod(options.method)
   const timeout = normalizeTimeout(options.timeout)
   const bodyText = normalizeBodyText(options)
@@ -393,12 +408,13 @@ export function connectStream(options: StreamConnectOptions): StreamConnection {
     decoder: new Utf8StreamDecoder(),
     buffer: '',
     autoParseJson,
+    maxBufferSize,
     debug: debugEnabled,
     latestHeaders: null,
     latestStatusCode: null,
     openEmitted: false,
     finished: false,
-  })
+  } as StreamHarmonyBridgeContext)
 
   connection.setAborter(() => {
     logDebug(debugEnabled, requestId, 'abort')
@@ -453,6 +469,7 @@ export function connectStream(options: StreamConnectOptions): StreamConnection {
         protocol: streamProtocol,
         timeout,
         autoParseJson,
+        maxBufferSize,
         hasHeaders: options.headers != null,
         hasBody: bodyText != null,
       })
@@ -494,6 +511,12 @@ export function connectStream(options: StreamConnectOptions): StreamConnection {
           completeContext(requestId)
         }
       )
+
+      setTimeout(() => {
+        const current = bridgeContexts.get(requestId)
+        if (current == null || current.finished || current.openEmitted) return
+        failContext(requestId, createStreamError(9030003, 'Stream connection timeout', null))
+      }, timeout)
     } catch (error) {
       failContext(requestId, createUnknownStreamError(9030003, error))
     }

@@ -296,43 +296,38 @@ export default {
         autoParseJson,
         debug: true,
         headers,
-        body
+        body,
+        onOpen: (evt) => {
+          if (this.activeConnection !== connection) return
+          this.statusText = evt.statusCode > 0 ? `已连接 HTTP ${evt.statusCode}` : '已连接'
+          this.pushLog('open', this.stringifySafe(evt.headers, 'open'))
+        },
+        onChunk: (evt) => {
+          if (this.activeConnection !== connection) return
+          this.chunkCount += 1
+          this.pushLog('chunk', evt.text)
+        },
+        onMessage: (evt) => {
+          if (this.activeConnection !== connection) return
+          this.messageCount += 1
+          const eventName = evt.event != null ? evt.event : 'message'
+          this.pushLog(eventName, evt.rawText)
+        },
+        onError: (err) => {
+          if (this.activeConnection !== connection) return
+          this.statusText = `错误: ${err.errMsg}`
+          this.pushLog('error', err.errMsg)
+        },
+        onComplete: () => {
+          if (this.activeConnection !== connection) return
+          this.activeConnection = null
+          this.statusText = '已完成'
+          this.pushLog('complete', 'stream completed')
+        }
       })
 
       this.activeConnection = connection
       this.statusText = `连接中: ${protocol}`
-
-      connection.onOpen((evt) => {
-        if (this.activeConnection !== connection) return
-        this.statusText = evt.statusCode > 0 ? `已连接 HTTP ${evt.statusCode}` : '已连接'
-        this.pushLog('open', this.stringifySafe(evt.headers, 'open'))
-      })
-
-      connection.onChunk((evt) => {
-        if (this.activeConnection !== connection) return
-        this.chunkCount += 1
-        this.pushLog('chunk', evt.text)
-      })
-
-      connection.onMessage((evt) => {
-        if (this.activeConnection !== connection) return
-        this.messageCount += 1
-        const eventName = evt.event != null ? evt.event : 'message'
-        this.pushLog(eventName, evt.rawText)
-      })
-
-      connection.onError((err) => {
-        if (this.activeConnection !== connection) return
-        this.statusText = `错误: ${err.errMsg}`
-        this.pushLog('error', err.errMsg)
-      })
-
-      connection.onComplete(() => {
-        if (this.activeConnection !== connection) return
-        this.activeConnection = null
-        this.statusText = '已完成'
-        this.pushLog('complete', 'stream completed')
-      })
     }
   }
 }

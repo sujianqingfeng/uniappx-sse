@@ -17,6 +17,9 @@ const cases = [
     messages: Array.from({ length: 681 }, (_, i) => JSON.stringify({ seq: i, text: '你好🙂', values: [null, i, null] })) },
   { name: 'jsonl', protocol: 'jsonl', text: `${object}\n${array}\n`, messages: [object, array], autoParseJson: true },
   { name: 'raw', protocol: 'raw', text: '你好🙂\nraw text\n', messages: [], split: true },
+  { name: 'sse-bom', text: '\uFEFFdata: bom\n\n', messages: ['bom'] },
+  { name: 'sse-no-data', text: 'id: 1\n\nevent: ping\n\ndata: ready\n\n', messages: ['ready'] },
+  { name: 'buffer-overflow', text: `data: ${'a'.repeat(64)}`, messages: [], error: 9030008, maxBufferSize: 16 },
   { name: 'http-error-1', status: 404, messages: [], error: 9030004 },
   { name: 'http-error-2', status: 404, messages: [], error: 9030004 },
   { name: 'invalid-url', url: '', messages: [], error: 9030002 },
@@ -75,4 +78,4 @@ const server = http.createServer(async (req, res) => {
     res.end(bytes)
   }
 })
-server.listen(port, '127.0.0.1', () => console.log(`SSE fixtures listening on ${port}`))
+server.listen(port, '0.0.0.0', () => console.log(`SSE fixtures listening on ${port}`))

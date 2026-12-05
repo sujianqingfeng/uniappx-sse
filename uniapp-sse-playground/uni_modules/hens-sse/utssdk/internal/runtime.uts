@@ -27,6 +27,10 @@ export class StreamConnectionImpl implements StreamConnection {
     this.finishOnce()
   }
 
+  close(): void {
+    this.abort()
+  }
+
   onOpen(callback: ((evt: StreamOpenEvent) => void) | null): void { this.openCallback = callback }
   offOpen(): void { this.openCallback = null }
   onChunk(callback: ((evt: StreamChunkEvent) => void) | null): void { this.chunkCallback = callback }
@@ -66,4 +70,3 @@ export class StreamConnectionImpl implements StreamConnection {
     try { this.completeCallback?.() } catch (_) {}
   }
 }
-

@@ -61,9 +61,9 @@ const createRequestPreview = (requestInfo) => {
 const logRequestInfo = (route, req, requestInfo) => {
   const authHeader = req.headers.authorization
   const userAgent = req.headers['user-agent']
-  log(`${route} ${req.method} headers - Auth: ${authHeader}, User-Agent: ${userAgent}, Content-Type: ${requestInfo.contentType || '(empty)'}`)
+  log(`${route} ${req.method} headers - Auth: ${authHeader ? '(present)' : '(empty)'}, User-Agent: ${userAgent}, Content-Type: ${requestInfo.contentType || '(empty)'}`)
   if (requestInfo.body != null) {
-    log(`${route} ${req.method} body:`, requestInfo.body)
+    log(`${route} ${req.method} body preview: ${createRequestPreview(requestInfo)}`)
   } else {
     log(`${route} ${req.method} body: (empty)`)
   }

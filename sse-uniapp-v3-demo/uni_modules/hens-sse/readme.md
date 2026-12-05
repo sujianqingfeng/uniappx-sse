@@ -1,20 +1,8 @@
 # hens-sse
 
-用于 uni-app x / uni-app 的文本流式 HTTP 客户端插件。
+`hens-sse` 是适用于 uni-app 与 uni-app x 的跨端流式 HTTP 请求插件，支持 SSE、JSONL / NDJSON、按行文本流和原始文本流，可用于 AI 大模型流式输出、聊天打字机、实时消息、日志流和进度推送等场景。
 
-当前支持平台：
-
-- Web
-- App Android
-- App iOS
-- App Harmony
-
-适用场景：
-
-- 标准 SSE
-- 按行文本流
-- JSONL / NDJSON
-- 原始文本 chunk
+支持平台：Web、App Android、App iOS、App Harmony。微信小程序暂不支持。
 
 ## 导入
 
@@ -25,329 +13,193 @@ import { connectStream } from '@/uni_modules/hens-sse'
 ## 快速开始
 
 ```ts
-import { connectStream } from '@/uni_modules/hens-sse'
-
 const connection = connectStream({
-  url: 'http://localhost:3000/sse',
+  url: 'https://example.com/stream',
   method: 'GET',
   protocol: 'sse',
-  debug: true,
-  headers: {
-    'X-Demo-Protocol': 'sse'
+  onOpen: (evt) => {
+    console.log('connected', evt.statusCode)
+  },
+  onChunk: (evt) => {
+    console.log('chunk', evt.text)
+  },
+  onMessage: (evt) => {
+    console.log('message', evt.data, evt.rawText, evt.event, evt.id)
+  },
+  onError: (err) => {
+    console.error(err.errCode, err.errMsg)
+  },
+  onComplete: () => {
+    console.log('finished')
   }
 })
-
-connection.onOpen((evt) => {
-  console.log('open', evt.statusCode, evt.headers)
-})
-
-connection.onChunk((evt) => {
-  console.log('chunk', evt.text)
-})
-
-connection.onMessage((evt) => {
-  console.log('message', evt.event, evt.id, evt.data, evt.rawText)
-})
-
-connection.onError((err) => {
-  console.error('error', err.errCode, err.errMsg, err.data)
-})
-
-connection.onComplete(() => {
-  console.log('complete')
-})
-
-// 手动停止
-connection.abort()
 ```
 
-## API
+建议把回调直接写在 `connectStream` 参数里。返回连接后再调用 `onXxx`，适合运行中替换监听，不适合作为首次监听方式。
 
-### `connectStream(options)`
-
-参数：
-
-- `url: string`
-  流式接口地址，必填。
-- `method?: string | null`
-  请求方法，默认 `GET`。
-- `headers?: UTSJSONObject | null`
-  自定义请求头。
-- `body?: UTSJSONObject | string | null`
-  请求体。建议只在 `POST` / `PUT` / `PATCH` / `DELETE` 时传入。发送 JSON 时，为兼容传统 uni-app Android 的 JS → UTS 对象桥接，推荐先执行 `JSON.stringify`，再传入字符串。
-- `timeout?: number | null`
-  超时时间，单位毫秒。App 平台默认 `60000`。
-- `protocol?: 'sse' | 'line' | 'jsonl' | 'raw' | null`
-  解析协议，默认 `sse`。
-- `autoParseJson?: boolean | null`
-  是否自动把 message 文本解析为 JSON。未传时按协议默认值处理：`sse` / `line` 默认 `false`，`jsonl` 默认 `true`。
-- `debug?: boolean | null`
-  是否输出插件内部调试日志，默认 `false`。开启后会打印 `connect/open/chunk/message/error/complete/abort`，其中 `chunk` 会输出完整文本内容。
-
-返回值：
+## AI 流式对话示例
 
 ```ts
-type StreamConnection = {
-  abort(): void
-  onOpen(callback): void
-  offOpen(): void
-  onChunk(callback): void
-  offChunk(): void
-  onMessage(callback): void
-  offMessage(): void
-  onError(callback): void
-  offError(): void
-  onComplete(callback): void
-  offComplete(): void
-}
-```
-
-## 事件说明
-
-### `onOpen`
-
-收到响应头后触发一次。
-
-如果服务端返回 `4xx` / `5xx`，也会先触发 `onOpen`，随后再触发 `onError` 和 `onComplete`。
-
-Harmony 平台说明：
-
-- Harmony 端基于 `@ohos.net.http.requestInStream`
-- 鸿蒙响应头事件不一定能在流刚建立时拿到最终状态码
-- 因此 `evt.statusCode` 在 Harmony 上可能为 `NaN`
-- 最终 HTTP 错误仍会通过 `onError` 和 `onComplete` 上报
-
-```ts
-connection.onOpen((evt) => {
-  console.log(evt.statusCode)
-  console.log(evt.headers)
-})
-```
-
-### `onChunk`
-
-每收到一段原始文本就触发一次。无论是哪种协议，都会先走 `onChunk`。
-
-```ts
-connection.onChunk((evt) => {
-  console.log(evt.text)
-})
-```
-
-### `onMessage`
-
-仅在 `sse` / `line` / `jsonl` 下触发，`raw` 不会触发。
-
-- `sse`: `evt.data` 保持原始字符串
-- `line`: `evt.data` 保持原始字符串
-- `jsonl`: `evt.data` 优先解析为 JSON；解析失败时保留原始字符串
-- 显式传 `autoParseJson: true/false` 时，会覆盖上面的协议默认行为
-
-```ts
-connection.onMessage((evt) => {
-  console.log(evt.event)
-  console.log(evt.id)
-  console.log(evt.data)
-  console.log(evt.rawText)
-})
-```
-
-### `onError`
-
-网络失败、HTTP 非 2xx、解析失败时触发。
-
-```ts
-connection.onError((err) => {
-  console.error(err.errCode, err.errMsg, err.data)
-})
-```
-
-### `onComplete`
-
-连接正常结束、发生错误、或手动调用 `abort()` 后都会触发一次。
-
-```ts
-connection.onComplete(() => {
-  console.log('stream finished')
-})
-```
-
-## 协议差异
-
-### `sse`
-
-按标准 Server-Sent Events 解析。
-
-- `onChunk`: 收到原始文本片段时触发
-- `onMessage`: 收到完整 SSE message 时触发
-- `evt.data`: 保持原始字符串，不自动解析 JSON
-
-```ts
-const connection = connectStream({
-  url: 'http://localhost:3000/sse',
-  protocol: 'sse'
-})
-```
-
-### `line`
-
-按换行切分，每一行对应一个 message。
-
-- `onChunk`: 收到原始文本片段时触发
-- `onMessage`: 每一行触发一次
-- `evt.data`: 行文本
-
-```ts
-const connection = connectStream({
-  url: 'http://localhost:3000/line-stream',
-  protocol: 'line'
-})
-```
-
-### `jsonl`
-
-按换行切分，每一行按 JSONL / NDJSON 解析。
-
-- `onChunk`: 收到原始文本片段时触发
-- `onMessage`: 每一行触发一次
-- `evt.data`: 优先解析为 JSON；解析失败时保留原始字符串
-
-```ts
-const connection = connectStream({
-  url: 'http://localhost:3000/jsonl-stream',
-  protocol: 'jsonl'
-})
-```
-
-### 覆盖默认解析行为
-
-```ts
-const connection = connectStream({
-  url: 'http://localhost:3000/sse',
-  protocol: 'sse',
-  autoParseJson: true
-})
-```
-
-```ts
-const connection = connectStream({
-  url: 'http://localhost:3000/jsonl-stream',
-  protocol: 'jsonl',
-  autoParseJson: false
-})
-```
-
-### `raw`
-
-不做 message 切分，只保留 chunk。
-
-- `onChunk`: 收到原始文本片段时触发
-- `onMessage`: 不触发
-
-```ts
-const connection = connectStream({
-  url: 'http://localhost:3000/raw-stream',
-  protocol: 'raw'
-})
-```
-
-## 常见用法
-
-### POST + JSON 请求体
-
-```ts
-const body = {
-  topic: 'demo',
-  messages: [
-    {
-      role: 'user',
-      content: '你好'
-    }
-  ]
-}
+let answer = ''
 
 const connection = connectStream({
-  url: 'http://localhost:3000/sse',
+  url: 'https://api.example.com/chat/stream',
   method: 'POST',
   protocol: 'sse',
   headers: {
+    'Authorization': `Bearer ${token}`,
     'Content-Type': 'application/json; charset=utf-8'
   },
-  body: JSON.stringify(body)
-})
-```
-
-#### 传统 uni-app Android 兼容说明
-
-在部分传统 uni-app Android 运行环境中，直接把普通 JavaScript 对象作为 `body` 传给 UTS 插件时，嵌套数组中的对象可能在 JS → UTS 桥接过程中丢失属性。例如页面传入的 `messages: [{ role: 'user', content: '你好' }]`，服务端可能收到 `messages: [{}]`。
-
-发送 JSON 请求时，建议统一使用以下方式：
-
-```ts
-const bodyText = typeof body == 'string' ? body : JSON.stringify(body)
-
-const connection = connectStream({
-  url,
-  method: 'POST',
-  protocol: 'sse',
-  headers: {
-    'Content-Type': 'application/json; charset=utf-8'
+  body: JSON.stringify({
+    messages: [
+      { role: 'user', content: '你好' }
+    ],
+    stream: true
+  }),
+  onMessage: (evt) => {
+    if (evt.rawText == '[DONE]') return
+    answer += evt.rawText
   },
-  body: bodyText
-})
-```
-
-注意：`body` 序列化为字符串后，JSON 请求的 `Content-Type` 仍应设置为 `application/json; charset=utf-8`，不要改成 `text/plain`。
-
-### 发送纯文本请求体
-
-```ts
-const connection = connectStream({
-  url: 'http://localhost:3000/raw-stream',
-  method: 'POST',
-  protocol: 'raw',
-  headers: {
-    'Content-Type': 'text/plain'
+  onError: (err) => {
+    console.error('stream error', err.errCode, err.errMsg)
   },
-  body: 'hello stream'
+  onComplete: () => {
+    console.log('answer', answer)
+  }
 })
 ```
 
-### 开启调试日志
+如果服务端每条 `data` 都是 JSON，可传 `autoParseJson: true`，然后读取 `evt.data`；原始文本始终保留在 `evt.rawText`。
+
+## 停止连接
 
 ```ts
-const connection = connectStream({
-  url: 'http://localhost:3000/sse',
-  protocol: 'sse',
-  debug: true
-})
+connection.close()
 ```
 
-开启后，插件会在控制台输出连接生命周期日志。`chunk` 日志会打印完整文本内容，适合排查流式拆包问题；如果响应里包含敏感信息，不建议在生产环境打开。
-
-### 页面卸载时关闭连接
+`close()` 与 `abort()` 等价。页面卸载时建议关闭连接：
 
 ```ts
-let connection: ReturnType<typeof connectStream> | null = null
-
 onUnload(() => {
-  connection?.abort()
-  connection = null
+  connection.close()
+})
+```
+
+## 参数
+
+| 参数 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `url` | `string` | 必填 | 流式接口地址 |
+| `method` | `string` | `GET` | `GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`HEAD`、`OPTIONS` |
+| `headers` | `object` | 无 | 请求头 |
+| `body` | `object \| string` | 无 | 请求体；JSON 请求建议先 `JSON.stringify`；`GET` 和 `HEAD` 不支持请求体 |
+| `timeout` | `number` | `60000` | 等待响应头的最大时间，单位毫秒；不是整条流的总时长 |
+| `maxBufferSize` | `number` | `1048576` | 未完成 message 的最大缓冲字符数 |
+| `protocol` | `string` | `sse` | `sse`、`line`、`jsonl`、`raw` |
+| `autoParseJson` | `boolean` | 按协议决定 | 是否把 message 文本解析为 JSON 对象或数组 |
+| `debug` | `boolean` | `false` | 是否输出调试日志；生产环境不建议开启 |
+| `onOpen` | `function` | 无 | 收到响应头时触发 |
+| `onChunk` | `function` | 无 | 收到解码后的文本片段时触发 |
+| `onMessage` | `function` | 无 | 收到完整 message 时触发 |
+| `onError` | `function` | 无 | 请求或流读取失败时触发 |
+| `onComplete` | `function` | 无 | 连接结束时触发一次 |
+
+## 协议选择
+
+### SSE
+
+适合 `text/event-stream`、AI 流式输出和实时推送：
+
+```ts
+connectStream({ url, protocol: 'sse' })
+```
+
+### 按行文本
+
+每一行触发一次 `onMessage`：
+
+```ts
+connectStream({ url, protocol: 'line' })
+```
+
+### JSONL / NDJSON
+
+每一行按 JSON 解析；解析失败时保留原文：
+
+```ts
+connectStream({ url, protocol: 'jsonl' })
+```
+
+### 原始文本流
+
+只触发 `onChunk`，不触发 `onMessage`：
+
+```ts
+connectStream({ url, protocol: 'raw' })
+```
+
+## 常用配置
+
+### 关闭自动 JSON 解析
+
+```ts
+connectStream({
+  url,
+  protocol: 'jsonl',
+  autoParseJson: false,
+  onMessage: (evt) => {
+    const value = JSON.parse(evt.rawText)
+    console.log(value)
+  }
+})
+```
+
+### 自定义请求头
+
+```ts
+connectStream({
+  url,
+  protocol: 'sse',
+  headers: {
+    'Authorization': `Bearer ${token}`,
+    'X-Request-Id': `${Date.now()}`
+  }
+})
+```
+
+### 调整缓冲上限
+
+```ts
+connectStream({
+  url,
+  protocol: 'sse',
+  maxBufferSize: 2 * 1024 * 1024
 })
 ```
 
 ## 平台注意事项
 
-- Android 模拟器访问本机服务时，建议把 `localhost` 改成 `10.0.2.2`。
-- 第一版统一以 UTF-8 文本流为前提。
-- 第一版不暴露二进制 chunk。
-- `body` 传对象时，会序列化为 JSON 字符串。
-- 手动 `abort()` 不应作为错误处理；如果你只是主动停止连接，请在 `onComplete` 里做收尾。
+- Web 端需要接口允许 CORS。
+- Android 模拟器访问电脑本机服务时使用 `http://10.0.2.2:端口`。
+- Android、iOS 或 Harmony 访问 HTTP 明文地址时，需要在宿主工程中按平台要求允许对应测试域名；生产环境建议使用 HTTPS。
+- 真机调试时，把接口地址改为电脑局域网 IP，并确认设备与电脑在同一网络。
+- Harmony 系统流式 HTTP API 可能在响应体之后才能拿到状态码；因此 Harmony 成功响应的 `onOpen.statusCode` 可能为 `0`，HTTP 错误仍会按错误回调返回。
+- 传统 uni-app Android 如需完整保留 JSON 中的 `null` 字段，建议设置 `autoParseJson: false`，自行解析 `evt.rawText`。
+- `debug: true` 会输出流内容，包含敏感数据时不要在生产环境开启。
 
 ## 错误码
 
-- `9030002`: URL 无效
-- `9030003`: 网络请求失败
-- `9030004`: HTTP 状态码错误
-- `9030005`: 流解码失败
-- `9030007`: 当前环境不支持流读取
+| 错误码 | 含义 |
+| --- | --- |
+| `9030001` | 参数无效 |
+| `9030002` | URL 无效 |
+| `9030003` | 网络请求失败 |
+| `9030004` | HTTP 状态码非 2xx |
+| `9030005` | 流解码失败 |
+| `9030006` | 流解析失败 |
+| `9030007` | 当前环境不支持流读取 |
+| `9030008` | 流缓冲超过 `maxBufferSize` |
+
+## 更新
+
+升级到 2.0.3 后，App 需要重新编译；使用自定义调试基座时也需要重新制作基座。

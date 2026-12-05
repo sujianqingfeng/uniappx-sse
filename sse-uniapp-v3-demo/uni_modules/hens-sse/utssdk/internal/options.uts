@@ -1,0 +1,52 @@
+import { StreamConnectOptions, StreamProtocol } from '../interface.uts'
+
+export const DEFAULT_MAX_BUFFER_SIZE: number = 1024 * 1024
+
+export function normalizeProtocol(inputProtocol?: StreamProtocol | null): StreamProtocol {
+  if (inputProtocol == null) return 'sse'
+  return inputProtocol as StreamProtocol
+}
+
+export function normalizeMethod(method?: string | null): string {
+  const value = `${method ?? 'GET'}`.trim().toUpperCase()
+  return value.length > 0 ? value : 'GET'
+}
+
+export function normalizeTimeout(timeout?: number | null): number {
+  if (timeout == null) return 60000
+  return timeout as number
+}
+
+export function normalizeMaxBufferSize(maxBufferSize?: number | null): number {
+  if (maxBufferSize == null) return DEFAULT_MAX_BUFFER_SIZE
+  return maxBufferSize as number
+}
+
+export function validateStreamOptions(options: StreamConnectOptions): string | null {
+  const streamProtocol = options.protocol
+  if (streamProtocol != null && streamProtocol != 'sse' && streamProtocol != 'line' && streamProtocol != 'jsonl' && streamProtocol != 'raw') {
+    return 'Invalid stream protocol'
+  }
+  const method = normalizeMethod(options.method)
+  if (method != 'GET' && method != 'POST' && method != 'PUT' && method != 'PATCH' && method != 'DELETE' && method != 'HEAD' && method != 'OPTIONS') {
+    return 'Invalid stream method'
+  }
+  if ((method == 'GET' || method == 'HEAD') && options.body != null) {
+    return 'Request body is not supported for GET or HEAD'
+  }
+  const timeout = options.timeout
+  if (timeout != null) {
+    const timeoutValue = timeout as number
+    if (isNaN(timeoutValue) || timeoutValue <= 0 || timeoutValue > 2147483647) {
+      return 'Invalid stream timeout'
+    }
+  }
+  const maxBufferSize = options.maxBufferSize
+  if (maxBufferSize != null) {
+    const maxBufferSizeValue = maxBufferSize as number
+    if (isNaN(maxBufferSizeValue) || maxBufferSizeValue <= 0 || maxBufferSizeValue > 2147483647) {
+      return 'Invalid stream maxBufferSize'
+    }
+  }
+  return null
+}

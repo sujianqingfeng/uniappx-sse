@@ -1,2 +1,15 @@
-:÷ŒØïkºdê·Ùd@‘¸!Ë¦ŸĞµ­‘9m›Èñ2t3ÚÜƒÈÉÊ¨£q)Ó $1gñ)K"D¬œôĞÜC´À“XâUf9t´úMû%µø³pôŠ‡45‘}5Õ•İ·‹òá5ÌªKö<Ô‰Ár>
-¤A/&¬!q!]Yêª—Ü›Oÿê©©Z¢´Q?O‰ˆÖÍbá'Ëˆ~\óĞv´zîhµv/PÕ©1™5ùÈ¾®©Úpï×Î¾û*`§n7’B‹t¼™V5ø˜ÛS¹Ù(dÅk²ˆW`Õ¶¯%ÈÌõQRk„V…ÊRŠÕF"å¹ì&×96ü}ê˜ÜÎëGwåŒ¦¥ôZ“]FÁ·ivEî®Si‘ôğeç¤òeË8ùÅ«è(¾³7Ñ½(5‘1—FU~¿¢b¬|Àù©;«¾š£¢VCÇ×J8l¾·f{ÌlPß”¥²	¼´ÙşÌì·>Ä7”Ë¬×ÿ^õ+×±ó«TF]tïC¸bk/ş/Bò40	Ï¼©6e–&&PÌÙı=í«c|äg¨Ã
+import { StreamData } from './interface.uts'
+
+const LOG_TAG = '[hens-sse]'
+
+type StreamLogData = Object | StreamData
+
+export function logDebug(enabled: boolean, requestId: string, stage: string, data: StreamLogData | null = null): void {
+  if (!enabled) return
+  const prefix = `${LOG_TAG} [${requestId}] ${stage}`
+  if (data != null) {
+    console.log(prefix, data)
+    return
+  }
+  console.log(prefix)
+}

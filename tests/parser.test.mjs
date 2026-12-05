@@ -25,7 +25,7 @@ for (const source of ['internal/parser.uts', 'web/index.js']) {
       messages.push(...result.messages)
     }
     if (final) messages.push(...parseBuffer(protocol, rest, true, autoParseJson).messages)
-    return messages.map(msg => ({ event: msg.event || '', id: msg.id || '', rawText: msg.rawText, data: msg.data }))
+    return messages.map(msg => ({ event: msg.event, id: msg.id, rawText: msg.rawText, data: msg.data }))
   }
 
   test(`${source}: CR, LF, CRLF and mixed delimiters dispatch before EOF at every split`, () => {
@@ -63,4 +63,17 @@ for (const source of ['internal/parser.uts', 'web/index.js']) {
     assert.deepEqual(consume([': heartbeat\r\r']), [])
     assert.equal(consume(['data: value\r', '\n\r', '\ndata: next\r\n\r\n']).length, 2)
   })
+  test(`${source}: leading BOM is ignored and blocks without data do not dispatch`, () => {
+    assert.equal(consume(['\uFEFFdata: bom\n\n'])[0].data, 'bom')
+    assert.deepEqual(consume(['id: 1\n\n']), [])
+    assert.deepEqual(consume(['event: ping\n\n']), [])
+    assert.deepEqual(consume(['id: 1\nevent: ping\n\n'], true), [])
+    assert.equal(consume(['data:\n\n'])[0].data, '')
+  })
+
+  test(`${source}: raw protocol does not retain parser buffer`, () => {
+    assert.equal(parseBuffer('raw', 'a'.repeat(2048), false, false).rest, '')
+    assert.deepEqual(consume(['raw text'], true, 'raw', false), [])
+  })
+
 }

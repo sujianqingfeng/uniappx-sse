@@ -56,6 +56,9 @@ object SSEStreamManager {
     }
 
     builder.header("Accept", if (protocol == "sse") "text/event-stream" else "text/plain")
+    if (protocol == "sse") {
+      builder.header("Cache-Control", "no-cache")
+    }
 
     if (headers != null) {
       val headerJson = headers.toJSONObject() as JSONObject

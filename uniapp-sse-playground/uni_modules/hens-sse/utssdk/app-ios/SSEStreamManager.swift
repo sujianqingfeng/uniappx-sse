@@ -47,6 +47,9 @@ public class SSEStreamManager: NSObject, URLSessionDataDelegate {
         request.httpMethod = method
         request.timeoutInterval = timeout.doubleValue / 1000.0
         request.setValue(protocolName == "sse" ? "text/event-stream" : "text/plain", forHTTPHeaderField: "Accept")
+        if protocolName == "sse" {
+            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        }
 
         if let headerMap = headers?.toMap() {
             for (key, value) in headerMap {
@@ -63,7 +66,6 @@ public class SSEStreamManager: NSObject, URLSessionDataDelegate {
 
         let task = session.dataTask(with: request)
         task.taskDescription = requestId
-        task.earliestBeginDate = nil
 
         queue.sync {
             self.taskMap[requestId]?.task.cancel()
@@ -123,8 +125,10 @@ public class SSEStreamManager: NSObject, URLSessionDataDelegate {
 
         if let httpResponse = response as? HTTPURLResponse {
             emitOpen(requestId, httpResponse)
+            completionHandler((200...299).contains(httpResponse.statusCode) ? .allow : .cancel)
+            return
         }
-        completionHandler(.allow)
+        completionHandler(.cancel)
     }
 
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {

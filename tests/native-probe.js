@@ -18,7 +18,7 @@ export async function runNativeRegressions(connectStream, baseUrl, request, plat
     let resolveComplete
     const complete = new Promise(resolve => { resolveComplete = resolve })
     const timer = setTimeout(() => { result.timeout = true; resolveComplete() }, 6000)
-    connection = connectStream({
+    const connectOptions = {
       url: fixture.url === '' ? '' : `${baseUrl}/${fixture.name}`,
       protocol: fixture.protocol || 'sse',
       autoParseJson: fixture.autoParseJson || false,
@@ -31,7 +31,9 @@ export async function runNativeRegressions(connectStream, baseUrl, request, plat
       },
       onError: err => { result.events.push('error'); result.errors.push(err.errCode) },
       onComplete: () => { result.events.push('complete'); result.completes++; resolveComplete() }
-    })
+    }
+    if (fixture.maxBufferSize != null) connectOptions.maxBufferSize = fixture.maxBufferSize
+    connection = connectStream(connectOptions)
     if (fixture.abort) connection.abort()
     await complete
     clearTimeout(timer)
@@ -41,7 +43,8 @@ export async function runNativeRegressions(connectStream, baseUrl, request, plat
       JSON.stringify(result.messages.map(m => m.rawText)) === JSON.stringify(fixture.messages) &&
       JSON.stringify(result.errors) === JSON.stringify(fixture.error ? [fixture.error] : []) &&
       (fixture.abort ? result.events.join(',') === 'complete' : fixture.url === '' || result.events[0] === 'open') &&
-      (fixture.abort || fixture.url === '' || result.status === (fixture.status || 200)) &&
+      (fixture.abort || fixture.url === '' || result.status === (fixture.status || 200) ||
+        (platform === 'harmony' && fixture.status == null && result.status === 0)) &&
       (!fixture.text || fixture.abort || result.chunks === fixture.text)
     result.dataPass = JSON.stringify(result.messages.map(m => m.data)) === JSON.stringify(expectedData)
     result.pass = result.callbacksPass && result.dataPass

@@ -38,7 +38,7 @@ function makeMessage(rawText: string, event: string | null, id: string | null, d
     rawText,
     event: event != null ? event : '',
     id: id != null ? id : '',
-  }
+  } as StreamMessageEvent
 }
 
 export function parseRawChunk(text: string): StreamMessageEvent[] {
@@ -62,7 +62,7 @@ export function parseLineBuffer(buffer: string, final: boolean, autoParseJson: b
     messages.push(makeMessage(line, null, null, autoParseJson ? parseDataText(line) : line))
     rest = ''
   }
-  return { messages, rest }
+  return { messages, rest } as ParserResult
 }
 
 export function parseJsonlBuffer(buffer: string, final: boolean, autoParseJson: boolean = true): ParserResult {
@@ -72,26 +72,28 @@ export function parseJsonlBuffer(buffer: string, final: boolean, autoParseJson: 
 export function parseSseBuffer(buffer: string, final: boolean, autoParseJson: boolean = false): ParserResult {
   const messages: StreamMessageEvent[] = []
   // Use string splitting: the iOS UTS regexp implementation misindexes Unicode text.
-  const trailingCr = buffer.endsWith('\r')
-  let rest = buffer.split('\r\n').join('\n').split('\r').join('\n')
+  let input = buffer
+  if (input.startsWith('\uFEFF')) input = input.slice(1)
+  const trailingCr = input.endsWith('\r')
+  let rest = input.split('\r\n').join('\n').split('\r').join('\n')
   while (true) {
     const index = rest.indexOf('\n\n')
     if (index == -1) break
     const msg = parseSseBlock(rest.slice(0, index), autoParseJson)
-    if (msg != null) messages.push(msg)
+    if (msg != null) messages.push(msg!)
     rest = rest.slice(index + 2)
   }
   if (final) {
     if (rest.length > 0) {
       const msg = parseSseBlock(rest, autoParseJson)
-      if (msg != null) messages.push(msg)
+      if (msg != null) messages.push(msg!)
     }
     rest = ''
   } else if (trailingCr) {
     // Preserve CR until the next chunk so a split CRLF is still one line ending.
     rest = rest.endsWith('\n') ? rest.slice(0, -1) + '\r' : rest + '\r'
   }
-  return { messages, rest }
+  return { messages, rest } as ParserResult
 }
 
 function parseSseBlock(block: string, autoParseJson: boolean): StreamMessageEvent | null {
@@ -116,9 +118,7 @@ function parseSseBlock(block: string, autoParseJson: boolean): StreamMessageEven
     else if (field == 'data') dataLines.push(value)
   }
 
-  if ((event == null || event.length == 0) && (id == null || id.length == 0) && dataLines.length == 0) {
-    return null
-  }
+  if (dataLines.length == 0) return null
   const rawText = dataLines.join('\n')
   return makeMessage(rawText, event, id, autoParseJson ? parseDataText(rawText) : rawText)
 }
@@ -134,6 +134,6 @@ export function parseBuffer(streamProtocol: StreamProtocol, buffer: string, fina
       return parseSseBuffer(buffer, final, shouldAutoParseJson)
     case 'raw':
     default:
-      return { messages: parseRawChunk(buffer), rest: final ? '' : buffer }
+      return { messages: parseRawChunk(buffer), rest: '' } as ParserResult
   }
 }

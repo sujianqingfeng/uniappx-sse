@@ -8,6 +8,7 @@ function createStreamError(code, message, data) {
 }
 
 const LOG_TAG = '[hens-sse]'
+const DEFAULT_MAX_BUFFER_SIZE = 1024 * 1024
 let webRequestIndex = 0
 
 function nextRequestId() {
@@ -50,6 +51,10 @@ class WebStreamConnection {
     this.finishOnce()
   }
 
+  close() {
+    this.abort()
+  }
+
   onOpen(callback) { this.openCallback = callback || null }
   offOpen() { this.openCallback = null }
   onChunk(callback) { this.chunkCallback = callback || null }
@@ -61,14 +66,27 @@ class WebStreamConnection {
   onComplete(callback) { this.completeCallback = callback || null }
   offComplete() { this.completeCallback = null }
 
-  emitOpen(evt) { if (!this.completed && this.openCallback) this.openCallback(evt) }
-  emitChunk(text) { if (!this.completed && text && this.chunkCallback) this.chunkCallback({ text }) }
-  emitMessage(evt) { if (!this.completed && this.messageCallback) this.messageCallback(evt) }
-  emitError(err) { if (!this.completed && this.errorCallback) this.errorCallback(err) }
+  emitOpen(evt) {
+    if (this.completed || !this.openCallback) return
+    try { this.openCallback(evt) } catch (_) {}
+  }
+  emitChunk(text) {
+    if (this.completed || !text || !this.chunkCallback) return
+    try { this.chunkCallback({ text }) } catch (_) {}
+  }
+  emitMessage(evt) {
+    if (this.completed || !this.messageCallback) return
+    try { this.messageCallback(evt) } catch (_) {}
+  }
+  emitError(err) {
+    if (this.completed || !this.errorCallback) return
+    try { this.errorCallback(err) } catch (_) {}
+  }
   finishOnce() {
     if (this.completed) return
     this.completed = true
-    if (this.completeCallback) this.completeCallback()
+    if (!this.completeCallback) return
+    try { this.completeCallback() } catch (_) {}
   }
 }
 
@@ -137,19 +155,22 @@ function parseSseBlock(block, autoParseJson = false) {
     else if (field === 'id') id = value
     else if (field === 'data') dataLines.push(value)
   }
-  if (!event && !id && dataLines.length === 0) return null
+  if (dataLines.length === 0) return null
   const rawText = dataLines.join('\n')
-  const msg = { data: autoParseJson ? parseDataText(rawText) : rawText, rawText }
-  if (event) msg.event = event
-  if (id) msg.id = id
-  return msg
+  return {
+    data: autoParseJson ? parseDataText(rawText) : rawText,
+    rawText,
+    event: event || '',
+    id: id || ''
+  }
 }
 
 function parseSseBuffer(buffer, final, autoParseJson = false) {
   const messages = []
   // Use string splitting: the iOS UTS regexp implementation misindexes Unicode text.
-  const trailingCr = buffer.endsWith('\r')
-  let rest = buffer.split('\r\n').join('\n').split('\r').join('\n')
+  const input = buffer.startsWith('\uFEFF') ? buffer.slice(1) : buffer
+  const trailingCr = input.endsWith('\r')
+  let rest = input.split('\r\n').join('\n').split('\r').join('\n')
   while (true) {
     const index = rest.indexOf('\n\n')
     if (index == -1) break
@@ -178,14 +199,14 @@ function parseBuffer(protocol, buffer, final, autoParseJson = null) {
     case 'jsonl':
       return parseJsonlBuffer(buffer, final, shouldAutoParseJson)
     case 'raw':
-      return { messages: [], rest: final ? '' : buffer }
+      return { messages: [], rest: '' }
     case 'sse':
     default:
       return parseSseBuffer(buffer, final, shouldAutoParseJson)
   }
 }
 
-function buildHeaders(custom, protocol) {
+function buildHeaders(custom, protocol, hasBody) {
   const headers = new Headers()
   headers.set('Accept', protocol === 'sse' ? 'text/event-stream' : 'text/plain')
   if (custom && typeof custom === 'object') {
@@ -194,6 +215,9 @@ function buildHeaders(custom, protocol) {
       if (value == null) return
       headers.set(key, String(value))
     })
+  }
+  if (hasBody && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json; charset=utf-8')
   }
   return headers
 }
@@ -212,6 +236,8 @@ export function connectStream(options) {
   const debugEnabled = normalizeDebug(options && options.debug)
   const requestId = nextRequestId()
   const controller = new AbortController()
+  let connectTimedOut = false
+  let connectTimer = null
   connection.setAborter(() => {
     logDebug(debugEnabled, requestId, 'abort')
     controller.abort()
@@ -219,6 +245,7 @@ export function connectStream(options) {
 
   setTimeout(async () => {
     try {
+      if (connection.completed) return
       if (!options || !options.url || String(options.url).trim().length === 0) {
         const err = createStreamError(9030002, 'Invalid stream URL')
         logDebug(debugEnabled, requestId, 'error', err)
@@ -227,23 +254,64 @@ export function connectStream(options) {
         return
       }
 
+      if (options.protocol != null && !['sse', 'line', 'jsonl', 'raw'].includes(options.protocol)) {
+        const err = createStreamError(9030001, 'Invalid stream protocol')
+        logDebug(debugEnabled, requestId, 'error', err)
+        connection.emitError(err)
+        connection.finishOnce()
+        return
+      }
+
+      const method = `${options.method || 'GET'}`.trim().toUpperCase() || 'GET'
+      if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].includes(method) || ((method === 'GET' || method === 'HEAD') && options.body != null)) {
+        const err = createStreamError(9030001, 'Invalid stream method or request body')
+        logDebug(debugEnabled, requestId, 'error', err)
+        connection.emitError(err)
+        connection.finishOnce()
+        return
+      }
+
       logDebug(debugEnabled, requestId, 'connect', {
         url: options.url,
-        method: options.method || 'GET',
+        method,
         protocol,
         autoParseJson,
+        maxBufferSize: options.maxBufferSize == null ? DEFAULT_MAX_BUFFER_SIZE : Number(options.maxBufferSize),
         hasHeaders: !!options.headers,
         hasBody: options.body != null,
       })
 
-      const response = await fetch(options.url, {
-        method: options.method || 'GET',
-        headers: buildHeaders(options.headers, protocol),
-        body: options.body == null ? undefined : (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)),
-        signal: controller.signal,
-        cache: 'no-cache',
-        mode: 'cors'
-      })
+      const timeout = options.timeout == null ? 60000 : Number(options.timeout)
+      const maxBufferSize = options.maxBufferSize == null ? DEFAULT_MAX_BUFFER_SIZE : Number(options.maxBufferSize)
+      if (!Number.isFinite(timeout) || timeout <= 0 || !Number.isFinite(maxBufferSize) || maxBufferSize <= 0) {
+        const err = createStreamError(9030001, 'Invalid stream options')
+        logDebug(debugEnabled, requestId, 'error', err)
+        connection.emitError(err)
+        connection.finishOnce()
+        return
+      }
+      const hasBody = options.body != null
+      connectTimer = setTimeout(() => {
+        connectTimedOut = true
+        controller.abort()
+      }, timeout)
+
+      let response
+      try {
+        response = await fetch(options.url, {
+          method,
+          headers: buildHeaders(options.headers, protocol, hasBody),
+          body: !hasBody ? undefined : (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)),
+          signal: controller.signal,
+          cache: 'no-cache',
+          mode: 'cors'
+        })
+      } finally {
+        if (connectTimer != null) {
+          clearTimeout(connectTimer)
+          connectTimer = null
+        }
+      }
 
       const headerObj = {}
       response.headers.forEach((value, key) => {
@@ -253,6 +321,7 @@ export function connectStream(options) {
       connection.emitOpen({ statusCode: response.status, headers: headerObj })
 
       if (!response.ok) {
+        if (response.body) response.body.cancel().catch(() => {})
         const err = createStreamError(9030004, `HTTP ${response.status}`, { statusCode: response.status })
         logDebug(debugEnabled, requestId, 'error', err)
         connection.emitError(err)
@@ -269,7 +338,7 @@ export function connectStream(options) {
       }
 
       const reader = response.body.getReader()
-      const decoder = new TextDecoder('utf-8')
+      const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
       let buffer = ''
       while (true) {
         const { value, done } = await reader.read()
@@ -286,6 +355,13 @@ export function connectStream(options) {
             logDebug(debugEnabled, requestId, 'message', msg)
             connection.emitMessage(msg)
           })
+          if (buffer.length > maxBufferSize) {
+            const err = createStreamError(9030008, 'Stream buffer limit exceeded', { maxBufferSize })
+            logDebug(debugEnabled, requestId, 'error', err)
+            connection.emitError(err)
+            try { await reader.cancel() } catch (_) {}
+            return
+          }
         }
       }
 
@@ -303,12 +379,17 @@ export function connectStream(options) {
         })
       }
     } catch (err) {
-      if (!isAbortError(err)) {
+      if (connectTimedOut) {
+        const streamErr = createStreamError(9030003, 'Stream connection timeout')
+        logDebug(debugEnabled, requestId, 'error', streamErr)
+        connection.emitError(streamErr)
+      } else if (!isAbortError(err)) {
         const streamErr = createStreamError(9030003, err instanceof Error ? err.message : String(err))
         logDebug(debugEnabled, requestId, 'error', streamErr)
         connection.emitError(streamErr)
       }
     } finally {
+      if (connectTimer != null) clearTimeout(connectTimer)
       logDebug(debugEnabled, requestId, 'complete')
       connection.finishOnce()
     }
