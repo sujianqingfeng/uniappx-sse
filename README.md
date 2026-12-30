@@ -4,6 +4,12 @@
 
 当前版本：**2.0.3**。变更见 [changelog](uniapp-sse-playground/uni_modules/hens-sse/changelog.md)，安装与接入示例见 [插件使用文档](uniapp-sse-playground/uni_modules/hens-sse/readme.md)。
 
+## 官方入口
+
+- [uniappx.dev 插件详情页](https://uniappx.dev/plugins/24687/)
+- [DCloud 插件市场](https://ext.dcloud.net.cn/plugin?id=24687)
+- [uniappx.dev 插件工坊](https://uniappx.dev/plugins/)
+
 ## 仓库结构
 
 ```text
